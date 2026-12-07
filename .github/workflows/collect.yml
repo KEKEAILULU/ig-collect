@@ -1,0 +1,64 @@
+name: ig-collect
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "login = 首次登录生成 session；collect = 正常采集"
+        default: "collect"
+  schedule:
+    - cron: "0 19 * * *"   # UTC 19:00 = 北京时间凌晨 3:00
+
+permissions:
+  contents: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install instaloader==4.16.1
+
+      # 首次登录：手动触发 mode=login，生成 session 并上传 artifact（保留 1 天）
+      - name: login
+        if: ${{ github.event.inputs.mode == 'login' }}
+        env:
+          IG_USERNAME: ${{ secrets.IG_USERNAME }}
+          IG_PASSWORD: ${{ secrets.IG_PASSWORD }}
+        run: |
+          instaloader --login "$IG_USERNAME" --password "$IG_PASSWORD" \
+            --sessionfile "$RUNNER_TEMP/session" --no-pictures --no-videos \
+            --no-profile-pic "$IG_USERNAME" || true
+          ls -la "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@v4
+        if: ${{ github.event.inputs.mode == 'login' }}
+        with:
+          name: session
+          path: ${{ runner.temp }}/session
+          retention-days: 1
+
+      # 正常采集：从 secrets 还原 session
+      - name: restore session
+        if: ${{ github.event.inputs.mode != 'login' }}
+        env:
+          IG_SESSION_B64: ${{ secrets.IG_SESSION_B64 }}
+          IG_USERNAME: ${{ secrets.IG_USERNAME }}
+        run: |
+          mkdir -p ~/.config/instaloader
+          echo "$IG_SESSION_B64" | base64 -d > ~/.config/instaloader/session-$IG_USERNAME
+      - name: collect
+        if: ${{ github.event.inputs.mode != 'login' }}
+        env:
+          IG_USERNAME: ${{ secrets.IG_USERNAME }}
+        run: python collect.py
+      - name: commit data
+        if: ${{ github.event.inputs.mode != 'login' }}
+        run: |
+          git config user.name github-actions
+          git config user.email actions@github.com
+          git add data/
+          git diff --cached --quiet || git commit -m "data $(date -u +%F)"
+          git push
