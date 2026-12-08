@@ -47,8 +47,13 @@ jobs:
           IG_SESSION_B64: ${{ secrets.IG_SESSION_B64 }}
           IG_USERNAME: ${{ secrets.IG_USERNAME }}
         run: |
-          mkdir -p ~/.config/instaloader
-          echo "$IG_SESSION_B64" | base64 -d > ~/.config/instaloader/session-$IG_USERNAME
+          if [ -n "$IG_SESSION_B64" ]; then
+            mkdir -p ~/.config/instaloader
+            echo "$IG_SESSION_B64" | base64 -d > ~/.config/instaloader/session-$IG_USERNAME
+            echo "session restored"
+          else
+            echo "no session -> anonymous mode"
+          fi
       - name: collect
         if: ${{ github.event.inputs.mode != 'login' }}
         env:
