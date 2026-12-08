@@ -8,9 +8,9 @@ import urllib.parse
 import requests
 
 QUERIES = [
-    ".NET 11 what's new",
-    ".NET 11 ASP.NET Core new features",
-    "C# 15 new features .NET 11",
+    '".NET 11" preview what is new',
+    'ASP.NET Core 11 preview new features',
+    'C# 15 preview new features',
 ]
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
@@ -62,7 +62,7 @@ def bing_real(href):
 
 def parse_bing(h):
     pairs = re.findall(r'<h2><a[^>]*href="([^"]+)"[^>]*>(.*?)</a></h2>', h, re.S)
-    return [(clean(t), bing_real(l)) for l, t in pairs]
+    return [(clean(t), bing_real(H.unescape(l))) for l, t in pairs]
 
 
 def parse_ddg(h):
