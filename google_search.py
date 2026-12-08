@@ -1,5 +1,6 @@
 # 用途: Actions 上搜索 .NET 11 文章, 多引擎兜底 (google -> bing -> duckduckgo), 保存 HTML 便于诊断
 import html as H
+import base64
 import pathlib
 import re
 import urllib.parse
@@ -46,9 +47,22 @@ def parse_google(h):
             for l, t in pairs]
 
 
+def bing_real(href):
+    q = urllib.parse.parse_qs(urllib.parse.urlparse(href).query)
+    u = q.get("u", [""])[0]
+    if u.startswith("a1"):
+        b = u[2:]
+        b += "=" * (-len(b) % 4)
+        try:
+            return base64.urlsafe_b64decode(b).decode("utf-8", "ignore")
+        except Exception:
+            return href
+    return href
+
+
 def parse_bing(h):
-    pairs = re.findall(r'<h2><a href="([^"]+)"[^>]*>(.*?)</a></h2>', h, re.S)
-    return [(clean(t), l) for l, t in pairs]
+    pairs = re.findall(r'<h2><a[^>]*href="([^"]+)"[^>]*>(.*?)</a></h2>', h, re.S)
+    return [(clean(t), bing_real(l)) for l, t in pairs]
 
 
 def parse_ddg(h):
