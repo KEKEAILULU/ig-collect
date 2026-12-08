@@ -1,7 +1,8 @@
-# 用途: 在 GitHub Actions 服务器上请求 Google 搜索 .NET 11 文章, 提取标题+链接
-import html as htmlmod
+# 用途: Actions 上搜索 .NET 11 文章, 多引擎兜底 (google -> bing -> duckduckgo), 保存 HTML 便于诊断
+import html as H
 import pathlib
 import re
+import urllib.parse
 
 import requests
 
@@ -15,27 +16,66 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
 out = pathlib.Path("google_out")
 out.mkdir(exist_ok=True)
 
+
+def google(q):
+    r = requests.get("https://www.google.com/search",
+                     params={"q": q, "hl": "en", "num": 20},
+                     headers={"User-Agent": UA}, cookies={"CONSENT": "YES+"}, timeout=60)
+    return r.text
+
+
+def bing(q):
+    r = requests.get("https://www.bing.com/search", params={"q": q, "setlang": "en"},
+                     headers={"User-Agent": UA}, timeout=60)
+    return r.text
+
+
+def ddg(q):
+    r = requests.post("https://html.duckduckgo.com/html/", data={"q": q},
+                      headers={"User-Agent": UA}, timeout=60)
+    return r.text
+
+
+def clean(t):
+    return H.unescape(re.sub("<[^>]+>", "", t)).strip()
+
+
+def parse_google(h):
+    pairs = re.findall(r'<a href="(/url\?q=[^"]+)"[^>]*>.*?<h3[^>]*>(.*?)</h3>', h, re.S)
+    return [(clean(t), urllib.parse.parse_qs(urllib.parse.urlparse(l).query).get("q", [""])[0])
+            for l, t in pairs]
+
+
+def parse_bing(h):
+    pairs = re.findall(r'<h2><a href="([^"]+)"[^>]*>(.*?)</a></h2>', h, re.S)
+    return [(clean(t), l) for l, t in pairs]
+
+
+def parse_ddg(h):
+    pairs = re.findall(r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', h, re.S)
+    res = []
+    for l, t in pairs:
+        u = urllib.parse.parse_qs(urllib.parse.urlparse(l).query).get("uddg", [l])[0]
+        res.append((clean(t), u))
+    return res
+
+
 for i, q in enumerate(QUERIES):
-    try:
-        r = requests.get("https://www.google.com/search",
-                         params={"q": q, "hl": "en", "num": 20, "gbv": "1"},
-                         headers={"User-Agent": UA, "Accept-Language": "en-US,en;q=0.9"},
-                         cookies={"CONSENT": "YES+"}, timeout=60)
-        status, body = r.status_code, r.text
-    except Exception as e:
-        status, body = f"ERR {type(e).__name__}", str(e)
-    (out / f"q{i}.html").write_text(body, encoding="utf-8")
-    links = re.findall(r'href="/url\?q=(https?://[^&"]+)', body)
-    titles = re.findall(r"<h3[^>]*>(.*?)</h3>", body, re.S)
+    results, src = [], ""
+    for name, fn, parser in (("google", google, parse_google),
+                             ("bing", bing, parse_bing),
+                             ("ddg", ddg, parse_ddg)):
+        try:
+            h = fn(q)
+            (out / f"q{i}_{name}.html").write_text(h, encoding="utf-8")
+            results = parser(h)
+            src = name
+            if results:
+                break
+        except Exception as e:
+            print(f"q{i} {name} error: {type(e).__name__} {e}", flush=True)
     with open(out / f"q{i}.md", "w", encoding="utf-8") as f:
-        f.write(f"# {q}\nstatus: {status}\n\n")
-        seen = set()
-        for t, l in zip(titles, links):
-            t = htmlmod.unescape(re.sub("<[^>]+>", "", t)).strip()
-            if l in seen:
-                continue
-            seen.add(l)
-            f.write(f"- {t}\n  {l}\n")
-        if not titles:
-            f.write(f"(no results parsed) html length: {len(body)}\n")
-    print(f"q{i}: status={status} titles={len(titles)} links={len(links)}", flush=True)
+        f.write(f"# {q}\nengine: {src} count={len(results)}\n\n")
+        for t, u in results[:15]:
+            f.write(f"- {t}\n  {u}\n")
+    print(f"q{i}: {src} results={len(results)}", flush=True)
