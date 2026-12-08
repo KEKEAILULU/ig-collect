@@ -18,7 +18,7 @@ out.mkdir(exist_ok=True)
 for i, q in enumerate(QUERIES):
     try:
         r = requests.get("https://www.google.com/search",
-                         params={"q": q, "hl": "en", "num": 20},
+                         params={"q": q, "hl": "en", "num": 20, "gbv": "1"},
                          headers={"User-Agent": UA, "Accept-Language": "en-US,en;q=0.9"},
                          cookies={"CONSENT": "YES+"}, timeout=60)
         status, body = r.status_code, r.text
